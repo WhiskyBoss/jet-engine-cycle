@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>噴射引擎熱力循環 Jet Engine Cycle</title>
+<style>
+:root{--bg:#120d1f;--card:#1d1733;--card2:#261d45;--ink:#f0ebff;--mut:#b3a6d9;--acc:#ff8a5c;--acc2:#6ee7ff;--line:#3d2f66}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:radial-gradient(1000px 520px at 85% -10%,#4a2a7a,var(--bg));color:var(--ink)}
+header{padding:22px 18px 6px;max-width:1180px;margin:auto}h1{margin:0;font-size:clamp(24px,4.5vw,40px)}h1 span{color:var(--acc)}
+.sub{color:var(--mut);line-height:1.6;max-width:940px}.wrap{max-width:1180px;margin:auto;padding:14px 18px 30px;display:grid;grid-template-columns:330px 1fr;gap:16px}
+@media(max-width:860px){.wrap{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.card h2{margin:0 0 12px;font-size:17px}.ctl{margin:12px 0}.ctl label{display:flex;justify-content:space-between;color:var(--mut);font-size:13px;margin-bottom:5px}.ctl output{color:var(--acc);font-weight:700}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap}button{flex:1;padding:10px;border:0;border-radius:10px;background:var(--acc);color:#2a1000;font-weight:800;cursor:pointer}button.alt{background:#322457;color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px}.stat{background:#150f2b;border:1px solid var(--line);border-radius:12px;padding:11px}.stat b{display:block;font-size:20px;color:var(--acc2)}.stat span{font-size:12px;color:var(--mut)}
+canvas{width:100%;height:auto;background:#0f0a22;border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}th{color:var(--mut)}
+.note{color:var(--mut);font-size:13px;line-height:1.7}footer{max-width:1180px;margin:auto;padding:0 18px 34px;color:var(--mut);font-size:12.5px;line-height:1.7}
+.badge{display:inline-block;padding:2px 9px;border-radius:99px;background:#42220e;color:var(--acc);font-size:12px;font-weight:700}
+.preset{display:flex;gap:8px}.preset button{font-size:13px}
+</style>
+</head>
+<body>
+<header>
+<h1>噴射引擎熱力循環 <span>Jet Engine Cycle</span></h1>
+<p class="sub">雙軸渦輪風扇引擎 <b>Brayton 循環非設計點（off-design）求解器</b>：風扇／增壓級與高壓壓縮機以簡化壓縮機特性圖（壓比∝修正轉速²、效率島）建模，高／低壓渦輪以軸功率平衡決定膨脹，迭代兩軸修正轉速使渦輪流量函數 W√T/P 與設計值匹配，輸出推力與耗油率 SFC。<span class="badge">近似模型</span></p>
+</header>
+<div class="wrap">
+<section class="card">
+<h2>⚙️ 飛行與油門</h2>
+<div class="preset"><button class="alt" id="preStatic">地面靜推力</button><button class="alt" id="preTakeoff">起飛</button><button class="alt" id="preCruise">巡航</button></div>
+<div class="ctl"><label>高度 <output id="oAlt"></output></label><input type="range" id="alt" min="0" max="13000" step="250" value="0"></div>
+<div class="ctl"><label>飛行馬赫數 <output id="oMach"></output></label><input type="range" id="mach" min="0" max="0.9" step="0.02" value="0"></div>
+<div class="ctl"><label>油門（決定渦輪入口溫度）<output id="oThr"></output></label><input type="range" id="throttle" min="0.3" max="1" step="0.01" value="1"></div>
+<h2 style="margin-top:18px">🔧 設計點參數</h2>
+<div class="ctl"><label>旁通比 BPR（設計）<output id="oBpr"></output></label><input type="range" id="bpr" min="2" max="12" step="0.5" value="7"></div>
+<div class="ctl"><label>總壓比 OPR（設計）<output id="oOpr"></output></label><input type="range" id="opr" min="14" max="45" step="1" value="30"></div>
+<div class="ctl"><label>風扇壓比（設計）<output id="oFpr"></output></label><input type="range" id="fpr" min="1.25" max="2" step="0.05" value="1.65"></div>
+<div class="ctl"><label>最大渦輪入口溫度 TIT <output id="oTit"></output></label><input type="range" id="tit" min="1300" max="1850" step="25" value="1600"></div>
+<div class="ctl"><label>設計總流量 <output id="oW"></output></label><input type="range" id="wdes" min="80" max="600" step="10" value="320"></div>
+<p class="note">元件效率（固定）：風扇 0.90、增壓級 0.88、高壓壓氣機 0.86、高壓渦輪 0.89、低壓渦輪 0.90、燃燒室 0.99；燃油低熱值 43 MJ/kg。未含冷卻引氣與可變幾何。</p>
+</section>
+<main style="display:grid;gap:16px">
+<section class="card"><h2>✈️ 性能輸出</h2><div class="grid" id="stats"></div><p class="note" id="status"></p></section>
+<section class="card"><h2>核心流 T–s 圖（站位）</h2><canvas id="cvTs" width="860" height="370"></canvas>
+<p class="note">站位 2 風扇面 → 25 高壓壓氣機入口 → 3 壓氣機出口 → 4 燃燒室出口 → 45 高壓渦輪出口 → 5 低壓渦輪出口 → 8 噴嘴出口。</p></section>
+<section class="card"><h2>推力與 SFC 對油門</h2><canvas id="cvThr" width="860" height="370"></canvas>
+<p class="note">在目前高度／馬赫數下掃描油門（每點重新迭代雙軸匹配）：橙推力 kN、藍 SFC（g/kN/s）。</p></section>
+<section class="card"><h2>站位表</h2><div style="overflow:auto"><table id="tbl"></table></div></section>
+</main>
+</div>
+<footer>免責聲明：本網站為非營利教育用途。雙軸匹配與壓縮機特性圖為<b>近似／教學模型</b>，未含冷卻引氣、洩漏、可變幾何與真實部件圖，數值為示意，不可用於真實引擎設計、操作或飛安判斷。</footer>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const CP_C=1005,G_C=1.4,CP_H=1150,G_H=1.33,R_GAS=287,LHV=43e6;
+const EFF={fan:0.90,booster:0.88,hpc:0.86,hpt:0.89,lpt:0.90,comb:0.99,mech:0.99,nozzle:0.98};
+function isa(altM){
+  const h=clamp(altM,0,20000);
+  const T=h<=11000?288.15-0.0065*h:216.65;
+  let P;
+  if(h<=11000)P=101325*Math.pow(T/288.15,5.25588);
+  else P=22632*Math.exp(-(h-11000)/(R_GAS*216.65/9.80665));
+  return {T,P,rho:P/(R_GAS*T),a:Math.sqrt(G_C*R_GAS*T)};
+}
+function compressor(Tt,Pt,PR,eta,gamma,cp){
+  const k=(gamma-1)/gamma;
+  const TtOut=Tt*(1+(Math.pow(PR,k)-1)/eta);
+  return {Tt:TtOut,Pt:Pt*PR,work:cp*(TtOut-Tt)};
+}
+function nozzle(Pt,Tt,W,gamma,cp,Pamb){
+  if(W<=0||Pt<=Pamb)return {Ve:0,gross:0,Pe:Pamb,Te:Tt,choked:false,NPR:Pt/Pamb};
+  const NPR=Pt/Pamb,crit=Math.pow((gamma+1)/2,gamma/(gamma-1)),Cv=Math.sqrt(EFF.nozzle);
+  if(NPR>=crit){
+    const Te=Tt*2/(gamma+1),Pe=Pt/crit;
+    const Ve=Cv*Math.sqrt(gamma*R_GAS*Te);
+    const Ae=W/((Pe/(R_GAS*Te))*Math.max(Ve,1));
+    return {Ve,gross:W*Ve+(Pe-Pamb)*Ae,Pe,Te,choked:true,NPR};
+  }
+  const Te=Tt*Math.pow(Pamb/Pt,(gamma-1)/gamma);
+  const Ve=Cv*Math.sqrt(Math.max(2*cp*(Tt-Te),0));
+  return {Ve,gross:W*Ve,Pe:Pamb,Te,choked:false,NPR};
+}
+/* Design reference: corrected-flow capacities + turbine flow functions at design point */
+function makeDesign(p){
+  const boosterPR=clamp(1.35+p.opr/75,1.5,1.95); // LPC/booster on LP spool, ~1.75 at defaults
+  const hpcPR=p.opr/(p.fpr*boosterPR);
+  const d={boosterPR,hpcPR,Wtot:p.wdes,Wcore:p.wdes/(1+p.bpr)};
+  // station 25 at design (SL static)
+  const fan=compressor(288.15,101325,p.fpr,EFF.fan,G_C,CP_C);
+  const bst=compressor(fan.Tt,fan.Pt,boosterPR,EFF.booster,G_C,CP_C);
+  d.WcFan=d.Wtot; // corrected at SL static reference
+  d.WcHpc=d.Wcore*Math.sqrt(bst.Tt/288.15)/(bst.Pt/101325);
+  const raw=rawCycle(p,d,{alt:0,mach:0},1,1,p.tit);
+  d.Khpt=raw.Khpt;d.Klpt=raw.Klpt;d.designThrust=raw.thrust;d.designSfc=raw.sfc;
+  return d;
+}
+/* One pass of the cycle given spool corrected speeds nL,nH (relative to design) */
+function rawCycle(p,d,env,nL,nH,TIT){
+  const amb=isa(env.alt),M=env.mach,V0=M*amb.a;
+  const Tt2=amb.T*(1+(G_C-1)/2*M*M);
+  const Pt2=amb.P*Math.pow(1+(G_C-1)/2*M*M,G_C/(G_C-1))*(M>0.05?0.99:1);
+  // compressor maps: PR-1 ~ n^2, efficiency island
+  const mapPR=(prd,n)=>1+(prd-1)*n*n;
+  const mapEta=(etad,n)=>clamp(etad-0.35*Math.pow(n-1,2),0.55,0.94);
+  const prFan=mapPR(p.fpr,nL),prBst=mapPR(d.boosterPR,nL),prHpc=mapPR(d.hpcPR,nH);
+  const fan=compressor(Tt2,Pt2,prFan,mapEta(EFF.fan,nL),G_C,CP_C);
+  const bst=compressor(fan.Tt,fan.Pt,prBst,mapEta(EFF.booster,nL),G_C,CP_C);
+  const hpc=compressor(bst.Tt,bst.Pt,prHpc,mapEta(EFF.hpc,nH),G_C,CP_C);
+  // flows from corrected-flow capacities on the maps
+  const Wtot=d.WcFan*Math.pow(nL,0.95)*(Pt2/101325)/Math.sqrt(Tt2/288.15);
+  const Wcore=d.WcHpc*Math.pow(nH,0.95)*(bst.Pt/101325)/Math.sqrt(bst.Tt/288.15);
+  const Wbyp=Math.max(Wtot-Wcore,0);
+  // shaft power demands
+  const lpPower=Wtot*CP_C*(fan.Tt-Tt2)+Wcore*CP_C*(bst.Tt-fan.Tt);
+  const hpPower=Wcore*CP_C*(hpc.Tt-bst.Tt);
+  // combustor
+  const Pt4=hpc.Pt*0.96,Tt4=TIT;
+  const Wfuel=Math.max(Wcore*(CP_H*Tt4-CP_C*hpc.Tt)/(EFF.comb*LHV-CP_H*Tt4),0);
+  const Wgas=Wcore+Wfuel;
+  // turbines from shaft power balance
+  const dThpt=hpPower/(EFF.mech*Wgas*CP_H);
+  const Tt45=Tt4-dThpt,Tt45s=Tt4-dThpt/EFF.hpt;
+  const Pt45=Pt4*Math.pow(clamp(Tt45s/Tt4,0.05,1),G_H/(G_H-1));
+  const dTlpt=lpPower/(EFF.mech*Wgas*CP_H);
+  const Tt5=Tt45-dTlpt,Tt5s=Tt45-dTlpt/EFF.lpt;
+  const Pt5=Pt45*Math.pow(clamp(Tt5s/Math.max(Tt45,1),0.05,1),G_H/(G_H-1));
+  const coreNoz=nozzle(Pt5,Tt5,Wgas,G_H,CP_H,amb.P);
+  const bypNoz=nozzle(fan.Pt,fan.Tt,Wbyp,G_C,CP_C,amb.P);
+  const thrust=coreNoz.gross+bypNoz.gross-Wtot*V0;
+  const sfc=thrust>0?Wfuel*1e6/thrust:Infinity; // g/(kN s)
+  const oprActual=hpc.Pt/Pt2;
+  const etaBraytonIdeal=1-Math.pow(Math.max(oprActual,1),-(G_C-1)/G_C);
+  const keOut=0.5*Wbyp*bypNoz.Ve*bypNoz.Ve+0.5*Wgas*coreNoz.Ve*coreNoz.Ve;
+  const keIn=0.5*Wtot*V0*V0;
+  const etaThermal=Wfuel>0?(keOut-keIn)/(Wfuel*LHV):0;
+  const etaOverall=Wfuel>0?thrust*V0/(Wfuel*LHV):0;
+  const stations=[
+    {id:"2",name:"風扇面",Tt:Tt2,Pt:Pt2,W:Wtot},
+    {id:"13",name:"風扇出口（旁通）",Tt:fan.Tt,Pt:fan.Pt,W:Wbyp},
+    {id:"25",name:"高壓壓氣機入口",Tt:bst.Tt,Pt:bst.Pt,W:Wcore},
+    {id:"3",name:"高壓壓氣機出口",Tt:hpc.Tt,Pt:hpc.Pt,W:Wcore},
+    {id:"4",name:"燃燒室出口",Tt:Tt4,Pt:Pt4,W:Wgas},
+    {id:"45",name:"高壓渦輪出口",Tt:Tt45,Pt:Pt45,W:Wgas},
+    {id:"5",name:"低壓渦輪出口",Tt:Tt5,Pt:Pt5,W:Wgas},
+    {id:"8",name:"核心噴嘴出口",Tt:coreNoz.Te,Pt:coreNoz.Pe,W:Wgas},
+    {id:"18",name:"旁通噴嘴出口",Tt:bypNoz.Te,Pt:bypNoz.Pe,W:Wbyp}
+  ];
+  stations.forEach(s=>{s.entropy=(s.id==="4"||s.id==="45"||s.id==="5"||s.id==="8"?CP_H:CP_C)*Math.log(s.Tt/288.15)-R_GAS*Math.log(s.Pt/101325);});
+  return {thrust,sfc,Wfuel,Wtot,Wcore,Wbyp,bprActual:Wcore>0?Wbyp/Wcore:0,V0,TIT,
+    prFan,prBst,prHpc,oprActual,lpPower,hpPower,
+    hptPower:Wgas*CP_H*dThpt,lptPower:Wgas*CP_H*dTlpt,
+    hpBalanceResidual:Math.abs(Wgas*CP_H*dThpt*EFF.mech-hpPower)/Math.max(hpPower,1),
+    lpBalanceResidual:Math.abs(Wgas*CP_H*dTlpt*EFF.mech-lpPower)/Math.max(lpPower,1),
+    Khpt:Wgas*Math.sqrt(Tt4)/Pt4,Klpt:Wgas*Math.sqrt(Math.max(Tt45,1))/Math.max(Pt45,1),
+    coreNoz,bypNoz,etaBraytonIdeal,etaThermal,etaOverall,stations,amb,nL,nH};
+}
+/* Off-design solver: iterate spool speeds to match turbine flow functions */
+function solveEngine(p,env,throttle){
+  const d=makeDesign(p);
+  const TIT=900+clamp(throttle,0,1)*(p.tit-900);
+  let nL=clamp(Math.sqrt(TIT/p.tit),0.45,1.05),nH=nL;
+  let r=null,residual=Infinity,iterations=0;
+  const resid=(a,b)=>{const q=rawCycle(p,d,env,a,b,TIT);
+    return [Math.log(q.Khpt/d.Khpt),Math.log(q.Klpt/d.Klpt)];};
+  for(let i=0;i<40;i++){ // 2x2 Newton on spool speeds, numeric Jacobian
+    iterations=i+1;
+    const f=resid(nL,nH);
+    residual=Math.max(Math.abs(f[0]),Math.abs(f[1]));
+    if(residual<0.0015)break;
+    const e=0.01,fL=resid(nL+e,nH),fH=resid(nL,nH+e);
+    const j00=(fL[0]-f[0])/e,j01=(fH[0]-f[0])/e,j10=(fL[1]-f[1])/e,j11=(fH[1]-f[1])/e;
+    const det=j00*j11-j01*j10;
+    if(Math.abs(det)<1e-6)break;
+    let dnL=-( f[0]*j11-f[1]*j01)/det,dnH=-(-f[0]*j10+f[1]*j00)/det;
+    dnL=clamp(dnL,-0.09,0.09);dnH=clamp(dnH,-0.09,0.09);
+    nL=clamp(nL+dnL,0.2,1.3);nH=clamp(nH+dnH,0.2,1.3);
+  }
+  r=rawCycle(p,d,env,nL,nH,TIT);
+  const rH=Math.log(r.Khpt/d.Khpt),rL=Math.log(r.Klpt/d.Klpt);
+  residual=Math.max(Math.abs(rH),Math.abs(rL));
+  return Object.assign(r,{design:d,TIT,throttle,env:Object.assign({},env),
+    residual,iterations,converged:residual<0.01,nL,nH});
+}
+function sweepThrottle(p,env,steps){
+  const out=[];steps=steps||17;
+  for(let i=0;i<steps;i++){const th=0.3+0.7*i/(steps-1);out.push(solveEngine(p,env,th));}
+  return out;
+}
+/* ---------- UI ---------- */
+const state={result:null,sweep:null};
+function readParams(){
+  return {bpr:+$("bpr").value,opr:+$("opr").value,fpr:+$("fpr").value,tit:+$("tit").value,wdes:+$("wdes").value};
+}
+function fmt(v,d){return isFinite(v)?v.toFixed(d==null?2:d):"—";}
+function drawChart(cv,series,xlab,ylab){
+  if(!cv)return;let ctx=null;try{ctx=cv.getContext&&cv.getContext("2d");}catch(e){ctx=null;}
+  if(!ctx)return;
+  const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  let xmin=1e9,xmax=-1e9,ymin=1e9,ymax=-1e9;
+  series.forEach(s=>s.pts.forEach(pt=>{xmin=Math.min(xmin,pt[0]);xmax=Math.max(xmax,pt[0]);ymin=Math.min(ymin,pt[1]);ymax=Math.max(ymax,pt[1]);}));
+  if(!isFinite(xmin))return;
+  const px=(xmax-xmin)*0.08||1,py=(ymax-ymin)*0.12||1;xmin-=px;xmax+=px;ymin-=py;ymax+=py;
+  const L=58,R=14,T=14,B=42,X=v=>L+(v-xmin)/(xmax-xmin)*(W-L-R),Y=v=>H-B-(v-ymin)/(ymax-ymin)*(H-T-B);
+  ctx.strokeStyle="#3d2f66";ctx.fillStyle="#b3a6d9";ctx.font="12px system-ui";
+  for(let i=0;i<=4;i++){const xv=xmin+(xmax-xmin)*i/4,yv=ymin+(ymax-ymin)*i/4;
+    ctx.beginPath();ctx.moveTo(X(xv),T);ctx.lineTo(X(xv),H-B);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(L,Y(yv));ctx.lineTo(W-R,Y(yv));ctx.stroke();
+    ctx.fillText(xv.toFixed(2),X(xv)-12,H-B+18);ctx.fillText(yv.toFixed(0),8,Y(yv)+4);}
+  series.forEach(s=>{ctx.strokeStyle=s.color;ctx.lineWidth=2.4;ctx.beginPath();
+    s.pts.forEach((pt,i)=>i?ctx.lineTo(X(pt[0]),Y(pt[1])):ctx.moveTo(X(pt[0]),Y(pt[1])));ctx.stroke();
+    if(s.labels){ctx.fillStyle=s.color;s.pts.forEach((pt,i)=>ctx.fillText(s.labels[i],X(pt[0])+5,Y(pt[1])-5));}});
+  ctx.fillStyle="#f0ebff";ctx.fillText(xlab,W/2-40,H-6);
+  ctx.save();ctx.translate(14,H/2);ctx.rotate(-Math.PI/2);ctx.fillText(ylab,-40,0);ctx.restore();
+}
+function render(){
+  const p=readParams(),env={alt:+$("alt").value,mach:+$("mach").value},thr=+$("throttle").value;
+  $("oAlt").textContent=env.alt+" m";$("oMach").textContent=fmt(env.mach);$("oThr").textContent=Math.round(thr*100)+"%";
+  $("oBpr").textContent=fmt(p.bpr,1);$("oOpr").textContent=p.opr;$("oFpr").textContent=fmt(p.fpr);
+  $("oTit").textContent=p.tit+" K";$("oW").textContent=p.wdes+" kg/s";
+  const r=solveEngine(p,env,thr);state.result=r;
+  const stats=[["淨推力",fmt(r.thrust/1000,1)+" kN"],["SFC",fmt(r.sfc,1)+" g/kN/s"],
+    ["SFC",fmt(r.sfc*3.6,1)+" kg/kN/h"],["燃油流量",fmt(r.Wfuel,3)+" kg/s"],
+    ["TIT",fmt(r.TIT,0)+" K"],["實際 BPR",fmt(r.bprActual,1)],["實際 OPR",fmt(r.oprActual,1)],
+    ["總流量",fmt(r.Wtot,0)+" kg/s"],["低壓軸轉速比",fmt(r.nL,3)],["高壓軸轉速比",fmt(r.nH,3)],
+    ["熱效率（動能）",fmt(r.etaThermal*100,1)+" %"],["理想 Brayton 上限",fmt(r.etaBraytonIdeal*100,1)+" %"]];
+  $("stats").innerHTML=stats.map(s=>'<div class="stat"><b>'+s[1]+'</b><span>'+s[0]+'</span></div>').join("");
+  $("status").textContent=(r.converged?"✅ 雙軸匹配收斂（流量函數殘差 "+fmt(r.residual,4)+"，"+r.iterations+" 次迭代）。":
+    "⚠️ 匹配殘差 "+fmt(r.residual,4)+"，接近模型邊界（近似）。")+
+    " 軸功率平衡殘差 HP "+fmt(r.hpBalanceResidual*100,3)+"% / LP "+fmt(r.lpBalanceResidual*100,3)+"%。";
+  const coreIds=["2","25","3","4","45","5","8"];
+  const core=coreIds.map(id=>r.stations.find(s=>s.id===id));
+  drawChart($("cvTs"),[{pts:core.map(s=>[s.entropy,s.Tt]),color:"#ff8a5c",labels:coreIds}],"比熵 s (J/kg/K)（相對值）","總溫 Tt (K)");
+  const sw=sweepThrottle(p,env,17);state.sweep=sw;
+  drawChart($("cvThr"),[
+    {pts:sw.map(s=>[s.throttle,s.thrust/1000]),color:"#ff8a5c"},
+    {pts:sw.filter(s=>isFinite(s.sfc)&&s.sfc<60).map(s=>[s.throttle,s.sfc]),color:"#6ee7ff"}
+  ],"油門","推力 kN / SFC g/kN/s");
+  $("tbl").innerHTML="<tr><th>站位</th><th>名稱</th><th>Tt (K)</th><th>Pt (kPa)</th><th>流量 kg/s</th></tr>"+
+    r.stations.map(s=>"<tr><td>"+s.id+"</td><td style='text-align:left'>"+s.name+"</td><td>"+fmt(s.Tt,0)+"</td><td>"+fmt(s.Pt/1000,1)+"</td><td>"+fmt(s.W,1)+"</td></tr>").join("");
+  return r;
+}
+["alt","mach","throttle","bpr","opr","fpr","tit","wdes"].forEach(id=>{const el=$(id);if(el)el.addEventListener("input",render);});
+function preset(alt,mach,thr){$("alt").value=alt;$("mach").value=mach;$("throttle").value=thr;render();}
+if($("preStatic"))$("preStatic").addEventListener("click",()=>preset(0,0,1));
+if($("preTakeoff"))$("preTakeoff").addEventListener("click",()=>preset(0,0.25,1));
+if($("preCruise"))$("preCruise").addEventListener("click",()=>preset(11000,0.8,0.85));
+render();
+window.__app={isa,makeDesign,rawCycle,solveEngine,sweepThrottle,nozzle,compressor,state,render,readParams,EFF};
+</script>
+</body>
+</html>
